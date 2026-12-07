@@ -20,6 +20,7 @@
   <span id="punkt"></span>
   <input id="farbe" type="range" min="0" max="359" value="340">
   <input id="hex" value="#ff0055">
+  <button id="reset">Reset</button>
   <span>Fahr mit der Maus über die Fläche. Wo oft jemand war, wird Berlin sichtbar.</span>
 </div>
 
@@ -83,7 +84,17 @@ for (let i = 0; i < SPALTEN * ZEILEN; i++) zeichne(i);
 // --- Live-Verbindung: alles, was irgendwer malt, kommt hier an ---
 new EventSource('/live').onmessage = (e) => {
   const neu = JSON.parse(e.data);
+  if (neu === 'reset') {                           // jemand hat Reset gedrückt: alles wieder zudecken
+    for (const i in felder) delete felder[i];
+    for (let i = 0; i < SPALTEN * ZEILEN; i++) zeichne(i);
+    return;
+  }
   for (const i in neu) { felder[i] = neu[i]; zeichne(+i); }
+};
+
+// --- Reset-Knopf: vorher nachfragen, weil es für alle gilt ---
+document.getElementById('reset').onclick = () => {
+  if (confirm('Alles löschen – für alle?')) fetch('/reset', { method: 'POST' });
 };
 
 // --- Maus/Finger: besuchte Felder sammeln und alle 100 ms an den Server schicken ---

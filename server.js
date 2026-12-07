@@ -45,6 +45,13 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // 4) Reset: alles löschen und allen Browsern Bescheid geben
+  if (req.method === 'POST' && req.url === '/reset') {
+    for (const i in felder) delete felder[i];
+    for (const z of zuhoerer) z.write('data: "reset"\n\n');
+    return res.end();
+  }
+
   res.writeHead(404);
   res.end();
 });
