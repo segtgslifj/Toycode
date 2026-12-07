@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Berlin freilegen</title>
+<style>
+  body { margin: 0; background: #111; color: #eee; font: 14px system-ui, sans-serif; }
+  #leiste { display: flex; gap: 12px; align-items: center; padding: 10px 14px; }
+  #farbe { width: 200px; accent-color: var(--f); }
+  #hex { width: 80px; font: inherit; background: #222; color: #eee; border: 1px solid #444; padding: 4px; }
+  #punkt { width: 20px; height: 20px; border-radius: 50%; background: var(--f); }
+  #buehne { position: relative; width: min(100vw, 150vh - 75px); aspect-ratio: 3 / 2; margin: auto; touch-action: none; }
+  #buehne > * { position: absolute; inset: 0; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+
+<div id="leiste">
+  <span id="punkt"></span>
+  <input id="farbe" type="range" min="0" max="359" value="340">
+  <input id="hex" value="#ff0055">
+  <span>Fahr mit der Maus über die Fläche. Wo oft jemand war, wird Berlin sichtbar.</span>
+</div>
+
+<div id="buehne">
+  <!-- Schematische Karte, von Hand gezeichnet, nicht maßstabsgetreu -->
+  <svg viewBox="0 0 1200 800" font-family="system-ui" font-size="18" fill="none">
+    <rect width="1200" height="800" fill="#efe9dc"/>
+    <path d="M300 170 q-60 40 -40 120" stroke="#9cc3d5" stroke-width="40" stroke-linecap="round"/>        <!-- Tegeler See -->
+    <path d="M150 200 L170 330 L140 480 L190 640" stroke="#9cc3d5" stroke-width="14"/>                    <!-- Havel -->
+    <ellipse cx="190" cy="660" rx="40" ry="28" fill="#9cc3d5"/>                                          <!-- Wannsee -->
+    <path d="M170 330 C350 300 450 420 560 380 S700 360 760 430 S950 520 1060 520" stroke="#9cc3d5" stroke-width="12"/> <!-- Spree -->
+    <ellipse cx="1080" cy="540" rx="60" ry="36" fill="#9cc3d5"/>                                         <!-- Müggelsee -->
+    <path d="M560 380 C580 450 680 470 760 430" stroke="#9cc3d5" stroke-width="6"/>                       <!-- Landwehrkanal -->
+    <rect x="470" y="350" width="110" height="50" rx="10" fill="#b9d3a5"/>                                <!-- Tiergarten -->
+    <rect x="590" y="500" width="90" height="70" rx="16" fill="#cfdcb5"/>                                 <!-- Tempelhofer Feld -->
+    <path d="M430 250 C560 200 760 220 830 300 C880 380 840 520 760 570 C640 640 470 620 420 520 C380 440 380 300 430 250 Z" stroke="#c0392b" stroke-width="5" stroke-dasharray="14 8"/> <!-- Ringbahn -->
+    <circle cx="640" cy="365" r="8" fill="#333"/>
+    <g fill="#333">
+      <text x="655" y="360">Alex</text>
+      <text x="480" y="340">Tiergarten</text>
+      <text x="590" y="595">Tempelhof</text>
+      <text x="1020" y="600">Müggelsee</text>
+      <text x="130" y="710">Wannsee</text>
+      <text x="80" y="320">Spandau</text>
+      <text x="220" y="150">Tegel</text>
+      <text x="800" y="250" fill="#c0392b">Ring</text>
+    </g>
+  </svg>
+  <!-- Darüber die Deckschicht, auf der gemalt wird -->
+  <canvas id="decke" width="1200" height="800"></canvas>
+</div>
+
+<script>
+const SPALTEN = 120, ZEILEN = 80, GROESSE = 10;   // Raster aus 120 × 80 Feldern
+const decke = document.getElementById('decke');
+const stift = decke.getContext('2d');
+const felder = {};
+let meineFarbe = '#ff0055';
+
+// --- Farbe wählen: Schieberegler oder Hex-Code ---
+const regler = document.getElementById('farbe'), hexFeld = document.getElementById('hex');
+function setzeFarbe(hex) { meineFarbe = hex; hexFeld.value = hex; document.body.style.setProperty('--f', hex); }
+function hslZuHex(h) {
+  const f = (n) => { const k = (n + h / 30) % 12; const w = 0.5 - 0.5 * Math.max(-1, Math.min(k - 3, 9 - k, 1)); return Math.round(255 * w).toString(16).padStart(2, '0'); };
+  return '#' + f(0) + f(8) + f(4);
+}
+regler.oninput = () => setzeFarbe(hslZuHex(+regler.value));
+hexFeld.onchange = () => { if (/^#[0-9a-f]{6}$/i.test(hexFeld.value)) setzeFarbe(hexFeld.value.toLowerCase()); };
+setzeFarbe(meineFarbe);
+
+// --- Ein Feld zeichnen: unberührt = dunkel, je öfter überfahren, desto durchsichtiger ---
+function zeichne(i) {
+  const x = (i % SPALTEN) * GROESSE, y = Math.floor(i / SPALTEN) * GROESSE, f = felder[i];
+  stift.clearRect(x, y, GROESSE, GROESSE);
+  stift.globalAlpha = f ? Math.max(0, 0.95 - (f.n - 1) * 0.12) : 1;
+  stift.fillStyle = f ? f.c : '#1b1b1b';
+  stift.fillRect(x, y, GROESSE, GROESSE);
+}
+for (let i = 0; i < SPALTEN * ZEILEN; i++) zeichne(i);
+
+// --- Live-Verbindung: alles, was irgendwer malt, kommt hier an ---
+new EventSource('/live').onmessage = (e) => {
+  const neu = JSON.parse(e.data);
+  for (const i in neu) { felder[i] = neu[i]; zeichne(+i); }
+};
+
+// --- Maus/Finger: besuchte Felder sammeln und alle 100 ms an den Server schicken ---
+let gesammelt = new Set(), letztesFeld = -1;
+decke.onpointermove = (e) => {
+  const r = decke.getBoundingClientRect();
+  const sp = Math.floor((e.clientX - r.left) / r.width * SPALTEN);
+  const ze = Math.floor((e.clientY - r.top) / r.height * ZEILEN);
+  const mitte = ze * SPALTEN + sp;
+  if (mitte === letztesFeld) return;              // gleiches Feld zählt nicht doppelt
+  letztesFeld = mitte;
+  for (const [dx, dy] of [[0,0],[1,0],[-1,0],[0,1],[0,-1]]) {   // kleiner Pinsel: Kreuz aus 5 Feldern
+    const s = sp + dx, z = ze + dy;
+    if (s >= 0 && s < SPALTEN && z >= 0 && z < ZEILEN) gesammelt.add(z * SPALTEN + s);
+  }
+};
+setInterval(() => {
+  if (!gesammelt.size) return;
+  fetch('/spur', { method: 'POST', body: JSON.stringify({ c: meineFarbe, felder: [...gesammelt] }) });
+  gesammelt = new Set();
+}, 100);
+</script>
+</body>
+</html>
